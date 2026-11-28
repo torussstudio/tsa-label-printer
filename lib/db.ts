@@ -396,7 +396,15 @@ function createPool() {
   const url = new URL(raw);
   url.searchParams.delete("sslmode");
   const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  return new Pool({ connectionString: url.toString(), ssl: local ? false : { rejectUnauthorized: false }, max: 5 });
+  return new Pool({
+    connectionString: url.toString(),
+    ssl: local ? false : { rejectUnauthorized: false },
+    max: 5,
+    // Keep warm connections around (each new TLS connection to Supabase costs several round trips)
+    idleTimeoutMillis: 60_000,
+    connectionTimeoutMillis: 10_000,
+    keepAlive: true,
+  });
 }
 
 // One pool per server process (kept on globalThis so dev hot reloads don't open new ones)
@@ -409,10 +417,12 @@ async function query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
 
 const isUniqueViolation = (e: unknown) => (e as { code?: string }).code === "23505";
 
-/** Today in LOT_TIMEZONE, "YYYY-MM-DD". */
+// "en-CA" formats as YYYY-MM-DD
+const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: LOT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** Today in LOT_TIMEZONE, "YYYY-MM-DD". Worked out from the server clock, so it costs no database round trip. */
 export async function serverToday(): Promise<string> {
-  const [r] = await query<{ d: string }>(`SELECT to_char((now() AT TIME ZONE $1)::date, 'YYYY-MM-DD') AS d`, [LOT_TIMEZONE]);
-  return r.d;
+  return dayFormat.format(new Date());
 }
 
 // ---------------------------------------------------------------------------
@@ -599,7 +609,12 @@ export async function startPrint(input: StartPrintInput) {
   if (date > today) throw new HttpError(400, "Can't print a lot for a day that hasn't come yet");
   if (date < today && !input.note) throw new HttpError(400, "Write why you're printing an earlier day's lot");
 
-  const product = (await query<Product>(`SELECT ${PRODUCT_COLS} FROM products WHERE id=$1 AND active=true`, [input.productId]))[0];
+  // Label type and product are checked together (one round trip instead of two)
+  const [presets, [product]] = await Promise.all([
+    getPresets(),
+    query<Product>(`SELECT ${PRODUCT_COLS} FROM products WHERE id=$1 AND active=true`, [input.productId]),
+  ]);
+  if (!presets.some((x) => x.id === input.preset)) throw new HttpError(400, "Bad label type");
   if (!product) throw new HttpError(400, "Pick an active product");
   const lot = await getOrCreateLot(date, lotKindOf(input.preset));
   const made = parseDay(lot.date);
@@ -649,10 +664,12 @@ export interface ListPrintsInput {
 }
 
 export function listPrints({ from, to, by }: ListPrintsInput) {
-  const dayExpr = by === "printed" ? `(p.printed_at AT TIME ZONE $3)::date` : `l.lot_date`;
+  const where = by === "printed"
+    ? `p.printed_at >= ($1::date::timestamp AT TIME ZONE $3) AND p.printed_at < (($2::date + 1)::timestamp AT TIME ZONE $3)`
+    : `l.lot_date BETWEEN $1 AND $2`;
   return query<PrintJob>(
     `${PRINT_SELECT}
-     WHERE ${dayExpr} BETWEEN $1 AND $2
+     WHERE ${where}
      ORDER BY p.printed_at DESC LIMIT 5000`,
     [from, to, ...(by === "printed" ? [LOT_TIMEZONE] : [])],
   );
@@ -915,7 +932,8 @@ export async function finishStickerPrint(id: number, status: "printed" | "failed
 export function listStickerPrints(from: string, to: string, kind: StickerKind | null) {
   return query<StickerPrint>(
     `SELECT ${STICKER_COLS} FROM sticker_prints
-     WHERE (printed_at AT TIME ZONE $3)::date BETWEEN $1 AND $2 AND ($4::text IS NULL OR kind = $4)
+     WHERE printed_at >= ($1::date::timestamp AT TIME ZONE $3) AND printed_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+       AND ($4::text IS NULL OR kind = $4)
      ORDER BY printed_at DESC LIMIT 5000`,
     [from, to, LOT_TIMEZONE, kind],
   );

@@ -210,11 +210,17 @@ export const LabelPreview = forwardRef<LabelPreviewHandle, Props>(function Label
       c?.getContext("2d")?.clearRect(0, 0, c.width, c.height);
       return;
     }
+    // Drawn on the next animation frame: dragging a slider changes the template many times a frame,
+    // and only the last change needs drawing (an older pending draw is cancelled by the cleanup).
     let cancelled = false;
+    let frame = 0;
     loadFonts(tpl).then(() => {
-      if (!cancelled && canvasRef.current) drawLabel(canvasRef.current, tpl, data, { guide: true, res, smooth });
+      if (cancelled) return;
+      frame = requestAnimationFrame(() => {
+        if (!cancelled && canvasRef.current) drawLabel(canvasRef.current, tpl, data, { guide: true, res, smooth });
+      });
     });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
   }, [tpl, data, pw, ph, res, smooth]);
 
   useImperativeHandle(ref, () => ({

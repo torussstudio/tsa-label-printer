@@ -43,8 +43,11 @@ export function StickerPreview({ draw, fontsReady, label }: { draw: StickerDraw 
     if (!c) return;
     if (!draw) { c.getContext("2d")?.clearRect(0, 0, c.width, c.height); return; }
     let cancelled = false;
-    fontsReady().then(() => { if (!cancelled && ref.current) draw(ref.current, { res: SMOOTH_RES, guide: true }); });
-    return () => { cancelled = true; };
+    let frame = 0;
+    fontsReady().then(() => {
+      if (!cancelled) frame = requestAnimationFrame(() => { if (!cancelled && ref.current) draw(ref.current, { res: SMOOTH_RES, guide: true }); });
+    });
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
   }, [draw, fontsReady]);
   return (
     <div className="grid place-items-center rounded-xl bg-[repeating-conic-gradient(#eeece6_0%_25%,#f7f6f2_0%_50%)] bg-[length:16px_16px] p-3 sm:p-5">
@@ -73,12 +76,15 @@ export function useStickerPrint(onDone: () => void) {
     printer.setProgress(0);
     let jobId: number | null = null;
     try {
-      jobId = (await startStickerPrint({ ...job, quantity: n })).id;
-      await fontsReady();
+      // The job is recorded while the sticker is drawn (the drawing doesn't depend on the job)
+      const record = startStickerPrint({ ...job, quantity: n });
+      record.catch(() => { /* handled where it is awaited below */ });
       const c = document.createElement("canvas");
       c.width = PW;
       c.height = PH;
+      await fontsReady();
       draw(c, { res: 1, guide: false });
+      jobId = (await record).id;
       const cal = (tpl.calibration ?? DEFAULT_CALIBRATION)[STICKER_PAPER.paper] ?? { x: 0, y: 0 };
       await printCanvas(client, composeForPrinter(c, cal, printer.headDots()), n, tpl.density, STICKER_PAPER.paper);
       printer.setProgress(100);

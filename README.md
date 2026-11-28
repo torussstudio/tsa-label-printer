@@ -46,8 +46,9 @@ Lots and print counts are stored in Postgres (Supabase).
   of Alchemy Skincare are added the first time `schema.sql` runs. Bars are 0.25 mm (2 printer dots) with full white margins.
 - **Skin type** (`/skin-type`): Seca / Normal, Mixta / Grasa, Sensible stickers (30×20 mm) with quantity. Design (pill outline + PIEL + type,
   Montech SemiBold) is drawn in `lib/skin.ts`.
-- Barcode and skin type prints are saved as jobs in `sticker_prints` (only `printed` counts) and shown on their pages
-  and at the bottom of Reports. They use the darkness and transparent-sticker alignment set on the Labels page.
+- Barcode and skin type prints are saved as jobs in `sticker_prints` (only `printed` counts) and shown on their pages,
+  at the bottom of Reports, and in each section's **History** tab (`/barcode/history`, `/skin-type/history`):
+  pick a period or dates, labels per product, every job with a product filter, CSV download. They use the darkness and transparent-sticker alignment set on the Labels page.
 
 ## Run
 
@@ -91,7 +92,7 @@ lib/skin.ts          skin types + drawSkinLabel() (pill design)
 components/
   PrinterProvider    one printer connection for every page (root layout)
   StickerKit         sticker preview, print flow, quantity bar, today's jobs (Barcode + Skin type)
-  BarcodePrinter, SkinTypePrinter, StickerReport
+  BarcodePrinter, SkinTypePrinter, StickerReport, StickerHistory
 ```
 
 Label layout lives in `drawLabel()` in `lib/label.ts`.

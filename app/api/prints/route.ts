@@ -39,7 +39,7 @@
 
 import { connection } from "next/server";
 // app/api/prints/route.ts
-import { getPresets, listPrints, startPrint } from "@/lib/db";
+import { listPrints, startPrint } from "@/lib/db";
 import { MAX_QTY } from "@/lib/label";
 import { day, handle, HttpError, int, readJson, text } from "@/lib/http";
 
@@ -60,7 +60,7 @@ export function POST(request: Request) {
     await connection(); // never prerender: reads the database
     const b = await readJson(request);
     const preset = text(b.preset, 30);
-    if (!(await getPresets()).some((x) => x.id === preset)) throw new HttpError(400, "Bad label type");
+    if (!preset) throw new HttpError(400, "Bad label type"); // checked against the saved label types in startPrint
     return startPrint({
       productId: int(b.productId, "Product", 1, 2 ** 31 - 1),
       preset,

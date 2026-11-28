@@ -193,3 +193,9 @@ CREATE TABLE IF NOT EXISTS sticker_prints (
 );
 CREATE INDEX IF NOT EXISTS sticker_prints_printed_at_idx ON sticker_prints (printed_at);
 ALTER TABLE sticker_prints ENABLE ROW LEVEL SECURITY;
+
+-- Indexes for the date-range and lookup queries (reports, lot search, history, product delete check).
+CREATE INDEX IF NOT EXISTS lots_lot_date_idx ON lots (lot_date);
+CREATE INDEX IF NOT EXISTS prints_product_id_idx ON prints (product_id);
+CREATE INDEX IF NOT EXISTS prints_lot_status_idx ON prints (lot_id, status);
+CREATE INDEX IF NOT EXISTS sticker_prints_kind_printed_at_idx ON sticker_prints (kind, printed_at);

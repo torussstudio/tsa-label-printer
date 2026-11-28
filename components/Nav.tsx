@@ -43,20 +43,28 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** The main sections. "Labels" holds the lot label pages (its tabs are LABEL_LINKS). */
-const SECTIONS = [
-  { href: "/", label: "Labels", match: (p: string) => !p.startsWith("/barcode") && !p.startsWith("/skin-type") },
-  { href: "/barcode", label: "Barcode", match: (p: string) => p.startsWith("/barcode") },
-  { href: "/skin-type", label: "Skin type", match: (p: string) => p.startsWith("/skin-type") },
-] as const;
+type Tab = { href: string; label: string };
 
-/** Tabs inside the Labels section. */
-const LABEL_LINKS = [
-  { href: "/", label: "Print" },
-  { href: "/lots", label: "Lots" },
-  { href: "/reports", label: "Reports" },
-  { href: "/products", label: "Products" },
-] as const;
+/** The main sections, each with its own tabs (shown next to the page title). */
+const SECTIONS: { href: string; label: string; match: (p: string) => boolean; tabs: Tab[] }[] = [
+  {
+    href: "/", label: "Labels", match: (p) => !p.startsWith("/barcode") && !p.startsWith("/skin-type"),
+    tabs: [
+      { href: "/", label: "Print" },
+      { href: "/lots", label: "Lots" },
+      { href: "/reports", label: "Reports" },
+      { href: "/products", label: "Products" },
+    ],
+  },
+  {
+    href: "/barcode", label: "Barcode", match: (p) => p.startsWith("/barcode"),
+    tabs: [{ href: "/barcode", label: "Print" }, { href: "/barcode/history", label: "History" }],
+  },
+  {
+    href: "/skin-type", label: "Skin type", match: (p) => p.startsWith("/skin-type"),
+    tabs: [{ href: "/skin-type", label: "Print" }, { href: "/skin-type/history", label: "History" }],
+  },
+];
 
 /** Top bar with the three sections, on every page. */
 function MainNav({ path }: { path: string }) {
@@ -79,11 +87,12 @@ function MainNav({ path }: { path: string }) {
   );
 }
 
-/** Page header: section bar on top, then the title, and the Labels tabs when inside Labels. */
+/** Page header: section bar on top, then the title and the current section's tabs. */
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   const path = usePathname();
-  const inLabels = SECTIONS[0].match(path);
-  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const section = SECTIONS.find((s) => s.match(path)) ?? SECTIONS[0];
+  // A section's first tab is its root page: active only on that exact path
+  const active = (href: string) => (href === section.href ? path === href : path.startsWith(href));
   return (
     <>
       <MainNav path={path} />
@@ -93,9 +102,9 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {children}
-          {inLabels && (
-            <nav aria-label="Label pages" className="flex rounded-xl border border-line bg-white p-0.5 text-sm">
-              {LABEL_LINKS.map((l) => (
+          {section.tabs.length > 1 && (
+            <nav aria-label={`${section.label} pages`} className="flex rounded-xl border border-line bg-white p-0.5 text-sm">
+              {section.tabs.map((l) => (
                 <Link key={l.href} href={l.href} aria-current={active(l.href) ? "page" : undefined}
                   className={`rounded-lg px-3 py-1.5 font-semibold transition ${
                     active(l.href) ? "bg-ink text-white" : "text-muted hover:text-ink"

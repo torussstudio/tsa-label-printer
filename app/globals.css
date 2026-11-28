@@ -1,5 +1,31 @@
 @import "tailwindcss";
 
+/* Custom label fonts (Montech, Last Signature, Typewriter Serial), files in /public/fonts */
+@font-face {
+  font-family: "Montech";
+  src: url("/fonts/Montech-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Montech";
+  src: url("/fonts/Montech-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Last Signature";
+  src: url("/fonts/LastSignature.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Typewriter Serial";
+  src: url("/fonts/TypewriterSerial-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme {
   --color-ink: #17171a;
   --color-muted: #6b6b72;

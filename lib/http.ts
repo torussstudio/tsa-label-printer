@@ -57,8 +57,9 @@
 
 
 // Small helpers for the route handlers in app/api. Server only.
-import type { ProductInput } from "@/lib/db";
+import type { BarcodeInput, ProductInput } from "@/lib/db";
 import type { LabelPreset } from "@/lib/label";
+import { parseBarcodeInput } from "@/lib/barcode";
 /** An error with a message that is safe to show in the app (bad input, not found, ...). */
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -127,4 +128,13 @@ export function parseProductLabel(b: Record<string, unknown>, productName: strin
     paper: b.paper,
     design: b.design,
   };
+}
+
+/** Body { name, code } → barcode fields (code as typed: CN or EAN-13), or throws 400. */
+export function parseBarcode(b: Record<string, unknown>): BarcodeInput {
+  const name = text(b.name, 80);
+  if (!name) throw new HttpError(400, "Give the barcode a product name");
+  const parsed = parseBarcodeInput(text(b.code, 40));
+  if ("error" in parsed) throw new HttpError(400, parsed.error);
+  return { name, code: parsed.ean };
 }

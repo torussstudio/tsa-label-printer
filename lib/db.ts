@@ -819,7 +819,7 @@ export function getStats(from: string, to: string, group: StatsGroup) {
 // Settings (label template, print choices), shared by every device
 // ---------------------------------------------------------------------------
 
-export const SETTING_KEYS = ["template", "print", "presets"] as const;
+export const SETTING_KEYS = ["template", "print", "presets", "stickers"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export async function getSetting(key: SettingKey): Promise<object | null> {
@@ -839,4 +839,84 @@ export async function getPresets(): Promise<LabelPreset[]> {
   const saved = await getSetting("presets");
   const items = (saved as { items?: unknown } | null)?.items;
   return Array.isArray(items) && items.length ? items as LabelPreset[] : PRESETS;
+}
+
+// ---------------------------------------------------------------------------
+// Barcodes (EAN-13 with a name) and barcode / skin type sticker print jobs
+// ---------------------------------------------------------------------------
+
+export interface Barcode {
+  id: number;
+  name: string;
+  code: string; // EAN-13
+}
+
+export type BarcodeInput = Omit<Barcode, "id">;
+
+export const listBarcodes = () => query<Barcode>(`SELECT id, name, code FROM barcodes ORDER BY sort, name`);
+
+/** Adds (id null) or edits a barcode. Each EAN-13 can only be used once. */
+export async function saveBarcode(id: number | null, b: BarcodeInput): Promise<Barcode> {
+  try {
+    const rows = id === null
+      ? await query<Barcode>(
+        `INSERT INTO barcodes (name, code, sort) VALUES ($1, $2, (SELECT COALESCE(MAX(sort), 0) + 1 FROM barcodes))
+         RETURNING id, name, code`, [b.name, b.code])
+      : await query<Barcode>(`UPDATE barcodes SET name = $2, code = $3 WHERE id = $1 RETURNING id, name, code`, [id, b.name, b.code]);
+    if (!rows.length) throw new HttpError(404, "Barcode not found");
+    return rows[0];
+  } catch (e) {
+    if (isUniqueViolation(e)) {
+      const [other] = await query<{ name: string }>(`SELECT name FROM barcodes WHERE code = $1`, [b.code]);
+      throw new HttpError(409, `This number is already used by "${other?.name ?? "another barcode"}"`);
+    }
+    throw e;
+  }
+}
+
+/** Deletes a barcode. Its print jobs stay (they keep the number and name as printed). */
+export async function deleteBarcode(id: number) {
+  const rows = await query(`DELETE FROM barcodes WHERE id = $1 RETURNING id`, [id]);
+  if (!rows.length) throw new HttpError(404, "Barcode not found");
+  return { ok: true };
+}
+
+export type StickerKind = "barcode" | "skin";
+
+export interface StickerPrint {
+  id: number;
+  kind: StickerKind;
+  item: string;
+  name: string;
+  quantity: number;
+  status: PrintStatus;
+  printedAt: string; // ISO
+}
+
+const STICKER_COLS = `id, kind, item, name, quantity, status,
+  to_char(printed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "printedAt"`;
+
+/** Records a sticker print job as "pending", before anything is printed. */
+export async function startStickerPrint(input: { kind: StickerKind; item: string; name: string; quantity: number }) {
+  const [row] = await query<StickerPrint>(
+    `INSERT INTO sticker_prints (kind, item, name, quantity) VALUES ($1, $2, $3, $4) RETURNING ${STICKER_COLS}`,
+    [input.kind, input.item, input.name, input.quantity],
+  );
+  return row;
+}
+
+export async function finishStickerPrint(id: number, status: "printed" | "failed") {
+  const rows = await query(`UPDATE sticker_prints SET status = $2 WHERE id = $1 AND status = 'pending' RETURNING id`, [id, status]);
+  if (!rows.length) throw new HttpError(404, "Print job not found or already finished");
+  return { ok: true };
+}
+
+/** Sticker jobs printed between two days (inclusive, LOT_TIMEZONE), newest first. */
+export function listStickerPrints(from: string, to: string, kind: StickerKind | null) {
+  return query<StickerPrint>(
+    `SELECT ${STICKER_COLS} FROM sticker_prints
+     WHERE (printed_at AT TIME ZONE $3)::date BETWEEN $1 AND $2 AND ($4::text IS NULL OR kind = $4)
+     ORDER BY printed_at DESC LIMIT 5000`,
+    [from, to, LOT_TIMEZONE, kind],
+  );
 }

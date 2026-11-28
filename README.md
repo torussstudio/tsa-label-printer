@@ -38,6 +38,16 @@ Lots and print counts are stored in Postgres (Supabase).
 - **Reports** (`/reports`): this week / this month / last month / this year, by product, with a chart
   and a CSV download of every print job in the period.
 - Printing needs the database: if it can't be reached, the print is stopped with an error.
+- **Navigation:** three sections at the top: **Labels** (Print / Lots / Reports / Products), **Barcode**, **Skin type**.
+  The printer stays connected while you move between them.
+- **Barcode** (`/barcode`): EAN-13 stickers on a 30×20 mm transparent sticker. Add a barcode with a product name and
+  its number: a Spanish pharmacy C.N. (`228318.3`, turned into `847000` + CN = `8470002283183`) or a full EAN-13.
+  Check digits are verified. Edit or delete from the list; pick a product, set quantity, Print. The 21 C.N. codes
+  of Alchemy Skincare are added the first time `schema.sql` runs. Bars are 0.25 mm (2 printer dots) with full white margins.
+- **Skin type** (`/skin-type`): Seca / Normal, Mixta / Grasa, Sensible stickers (30×20 mm) with quantity. Design (pill outline + PIEL + type,
+  Montech SemiBold) is drawn in `lib/skin.ts`.
+- Barcode and skin type prints are saved as jobs in `sticker_prints` (only `printed` counts) and shown on their pages
+  and at the bottom of Reports. They use the darkness and transparent-sticker alignment set on the Labels page.
 
 ## Run
 
@@ -76,6 +86,12 @@ lib/db.ts            Postgres pool + queries (server only)
 lib/http.ts          route handler helpers: errors, input checks
 lib/api.ts           browser calls to /api
 lib/printer.ts       NiimBlueLib wrapper (lazy-imported, client only)
+lib/barcode.ts       CN → EAN-13, check digits, EAN-13 encoding, drawBarcodeLabel()
+lib/skin.ts          skin types + drawSkinLabel() (pill design)
+components/
+  PrinterProvider    one printer connection for every page (root layout)
+  StickerKit         sticker preview, print flow, quantity bar, today's jobs (Barcode + Skin type)
+  BarcodePrinter, SkinTypePrinter, StickerReport
 ```
 
 Label layout lives in `drawLabel()` in `lib/label.ts`.

@@ -232,6 +232,7 @@
 import { useEffect, useState } from "react";
 import { TypeTiles, typesText } from "@/components/LotSearch";
 import { PageHeader } from "@/components/Nav";
+import { StickerReport } from "@/components/StickerReport";
 import { showToast } from "@/components/Toast";
 import {
   errorText, fetchPrints, fetchStats,
@@ -442,6 +443,8 @@ export function Reports() {
         </div>
         <p className="mt-2 text-xs text-muted">Counts finished prints only. For other dates, use the date filter on the Lots page.</p>
       </section>
+
+      {range && <StickerReport from={range.from} to={range.to} />}
     </div>
   );
 }

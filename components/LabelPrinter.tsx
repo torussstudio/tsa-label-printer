@@ -369,13 +369,13 @@ import {
   type Lot, type PrintJob, type Product,
 } from "@/lib/api";
 import {
-  DEFAULT_CALIBRATION, HEAD_DOTS, MAX_QTY, PRESETS, buildLot, expiryDate, formatDate, getPreset, lotKindOf, parseDay, toDay,
+  DEFAULT_CALIBRATION, MAX_QTY, PRESETS, buildLot, expiryDate, formatDate, getPreset, lotKindOf, parseDay, toDay,
   type LabelData, type LabelPreset,
 } from "@/lib/label";
-import { connectPrinter, isWebBluetoothSupported, printCanvas, type PrinterClient } from "@/lib/printer";
+import { printCanvas } from "@/lib/printer";
+import { BluetoothWarning, PrinterStatus, usePrinter } from "@/components/PrinterProvider";
 
 type Msg = { text: string; tone?: "ok" | "err" } | null;
-type Conn = "idle" | "connecting" | "connected";
 
 const MAX_QUICK_JOBS = 8;
 
@@ -390,17 +390,12 @@ export function LabelPrinter() {
   const previewRef = useRef<LabelPreviewHandle>(null);
   const preset = getPreset(tpl.preset, presets);
 
-  const clientRef = useRef<PrinterClient | null>(null);
-  const [conn, setConn] = useState<Conn>("idle");
-  const [model, setModel] = useState<string>();
+  // The printer connection is shared by every page (PrinterProvider in the root layout)
+  const printer = usePrinter();
+  const { conn, progress, setProgress, supported } = printer;
   const [printing, setPrinting] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [msg, setMsg] = useState<Msg>(null);
-  const [supported, setSupported] = useState(true);
-
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- feature detection is client-only
-  useEffect(() => setSupported(isWebBluetoothSupported()), []);
 
   // Bumped after every print or edit, so the lot and today's list reload
   const [rev, setRev] = useState(0);
@@ -487,8 +482,6 @@ export function LabelPrinter() {
     const next = Math.round(Math.max(-8, Math.min(8, v)) * 2) / 2; // 0.5 mm steps, ±8 mm
     update("calibration", { ...calibration, [preset.paper]: { ...cal, [axis]: next } });
   };
-  /** Printhead width reported by the connected printer (B1 = 384 dots). */
-  const headDots = () => clientRef.current?.getModelMetadata()?.printheadPixels ?? HEAD_DOTS;
 
   const clamp = (v: number) => Math.min(MAX_QTY, Math.max(1, Number.isFinite(v) ? Math.floor(v) : 1));
 
@@ -497,32 +490,10 @@ export function LabelPrinter() {
     : !products ? "Loading products…"
     : !product ? "No product matches this label. Rename the label or add a matching product in Products." : null;
 
-  const onConnect = useCallback(async () => {
-    if (conn === "connected") {
-      try { await clientRef.current?.disconnect(); } catch { /* ignore */ }
-      return;
-    }
-    setConn("connecting");
-    setMsg(null);
-    try {
-      const { client, model } = await connectPrinter({
-        onDisconnect: () => { clientRef.current = null; setConn("idle"); setModel(undefined); },
-        onProgress: (p) => setProgress(p),
-      });
-      clientRef.current = client;
-      setModel(model);
-      setConn("connected");
-    } catch (e) {
-      setConn("idle");
-      const text = errorText(e);
-      if (!/cancel/i.test(text)) {
-        showToast("error", `Couldn't connect: ${text}`);
-      }
-    }
-  }, [conn, setConn, setMsg, setModel, setProgress]);
+  const onConnect = printer.toggle;
 
   const onPrint = useCallback(async () => {
-    const client = clientRef.current;
+    const client = printer.client();
     const previewEl = previewRef.current;
     if (!client || !previewEl || printing || blocker) return;
     const n = clamp(qty);
@@ -538,7 +509,7 @@ export function LabelPrinter() {
       jobId = job.id;
       setLot(job.lot);
       const data = { made: parseDay(job.lot.date), lotCode: job.lot.code, shelf: { months: job.product.shelfMonths, days: job.product.shelfDays } };
-      await printCanvas(client, await previewEl.renderForPrint(data, headDots()), n, tpl.density, preset.paper);
+      await printCanvas(client, await previewEl.renderForPrint(data, printer.headDots()), n, tpl.density, preset.paper);
       setProgress(100);
     } catch (e) {
       if (jobId !== null) finishPrint(jobId, "failed").catch(() => { /* stays "pending", not counted */ });
@@ -558,23 +529,23 @@ export function LabelPrinter() {
       setTimeout(() => setProgress(null), 1500);
       refresh();
     }
-  }, [printing, qty, tpl, preset.paper, blocker, product, refresh]);
+  }, [printer, printing, qty, tpl, preset.paper, blocker, product, refresh, setProgress]);
 
   const onAlignmentTest = useCallback(async () => {
-    const client = clientRef.current;
+    const client = printer.client();
     const previewEl = previewRef.current;
     if (!client || !previewEl || printing || !tplLoaded) return;
     setPrinting(true);
     setMsg({ text: "Printing alignment test…" });
     try {
-      await printCanvas(client, previewEl.renderAlignmentTest(headDots()), 1, tpl.density, preset.paper);
+      await printCanvas(client, previewEl.renderAlignmentTest(printer.headDots()), 1, tpl.density, preset.paper);
       setMsg({ text: "Test printed. If the frame isn't even on all sides, move it with the arrows and test again.", tone: "ok" });
     } catch (e) {
       setMsg({ text: `Print failed: ${errorText(e)}`, tone: "err" });
     } finally {
       setPrinting(false);
     }
-  }, [printing, tplLoaded, tpl.density, preset.paper]);
+  }, [printer, printing, tplLoaded, tpl.density, preset.paper, setMsg, setPrinting]);
 
   // Quick jobs: saved label type + quantity, set up with one tap
   const quickName = (q: QuickJob) => `${getPreset(q.preset, presets).name} · ×${q.qty}`;
@@ -589,27 +560,16 @@ export function LabelPrinter() {
   };
   const quickActive = (q: QuickJob) => q.preset === tpl.preset && q.qty === clamp(qty);
 
-  const dotCls = conn === "connected" ? "bg-ok" : conn === "connecting" ? "bg-warn" : "bg-neutral-400";
-  const statusText =
-    conn === "connected" ? `Connected${model ? ` · ${model}` : ""}` : conn === "connecting" ? "Connecting…" : "Not connected";
   const chip = (on: boolean) =>
     `rounded-lg border px-3 text-sm font-semibold transition ${on ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-[#f6f5f1]"}`;
 
   return (
     <div className="mx-auto w-full max-w-[1100px] pt-4 pb-10 sm:px-6 sm:pt-6 sm:pb-16 lg:px-8">
       <PageHeader title="Lot Label" subtitle={`The Spanish Alchemist · Nimbot B1 · ${preset.name}`}>
-        <span className="inline-flex items-center gap-2 text-sm text-muted">
-          <span className={`size-2.5 rounded-full ${dotCls}`} />
-          {statusText}
-        </span>
+        <PrinterStatus />
       </PageHeader>
 
-      {!supported && (
-        <div className="mx-4 mb-4 rounded-xl border border-[#f1d3a1] bg-[#fff4e0] px-3 py-2.5 text-sm text-[#6d4300] sm:mx-0">
-          This browser doesn&apos;t support Web Bluetooth. Use Chrome or Edge on Android, Windows, Mac or Linux, and open
-          this page over HTTPS. iPhone/Safari won&apos;t work.
-        </div>
-      )}
+      <BluetoothWarning />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-3 self-start sm:gap-4">

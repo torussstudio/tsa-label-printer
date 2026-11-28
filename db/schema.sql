@@ -142,3 +142,54 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
+
+-- Barcodes (EAN-13), each with a product name. Printed from the Barcode page.
+-- A Spanish pharmacy CN (e.g. 228318.3) is stored as its EAN-13: 847000 + CN (8470002283183).
+CREATE TABLE IF NOT EXISTS barcodes (
+  id         serial PRIMARY KEY,
+  name       text NOT NULL,
+  code       text UNIQUE NOT NULL CHECK (code ~ '^[0-9]{13}$'),
+  sort       int  NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE barcodes ENABLE ROW LEVEL SECURITY;
+-- The 21 Códigos Nacionales assigned to Alchemy Skincare (ref. 2026008198). Only added while the table is empty,
+-- so running this file again never brings back a barcode that was deleted.
+INSERT INTO barcodes (name, code, sort)
+SELECT * FROM (VALUES
+  ('Ageless Lift Cream · Piel Grasa 30 ml', '8470002283183', 1),
+  ('Ageless Lift Cream · Piel Seca 30 ml', '8470002283190', 2),
+  ('Ageless Lift Cream · Piel Sensible 30 ml', '8470002283213', 3),
+  ('Ageless Lift Serum · Piel Grasa 30 ml', '8470002283220', 4),
+  ('Ageless Lift Serum · Piel Seca 30 ml', '8470002283237', 5),
+  ('Ageless Lift Serum · Piel Sensible 30 ml', '8470002283244', 6),
+  ('Bye Breakouts Cream · Piel Grasa 30 ml', '8470002283251', 7),
+  ('Bye Breakouts Cream · Piel Seca 30 ml', '8470002283268', 8),
+  ('Bye Breakouts Cream · Piel Sensible 30 ml', '8470002283275', 9),
+  ('Bye Breakouts Serum · Piel Grasa 30 ml', '8470002283282', 10),
+  ('Bye Breakouts Serum · Piel Seca 30 ml', '8470002283299', 11),
+  ('Bye Breakouts Serum · Piel Sensible 30 ml', '8470002283305', 12),
+  ('Clear-Skin Foaming Cleanser · Piel Grasa 100 ml', '8470002283312', 13),
+  ('Clear-Skin Foaming Cleanser · Piel Seca 100 ml', '8470002283329', 14),
+  ('Clear-Skin Foaming Cleanser · Piel Sensible 100 ml', '8470002283336', 15),
+  ('Even-Tone Glow Cream · Piel Grasa 30 ml', '8470002283343', 16),
+  ('Even-Tone Glow Cream · Piel Seca 30 ml', '8470002283350', 17),
+  ('Even-Tone Glow Cream · Piel Sensible 30 ml', '8470002283367', 18),
+  ('Even-Tone Glow Serum · Piel Grasa 30 ml', '8470002283374', 19),
+  ('Even-Tone Glow Serum · Piel Seca 30 ml', '8470002283398', 20),
+  ('Even-Tone Glow Serum · Piel Sensible 30 ml', '8470002283404', 21)
+) AS seed (name, code, sort)
+WHERE NOT EXISTS (SELECT 1 FROM barcodes);
+
+-- Barcode and skin type sticker print jobs (one row per press of "Print"). Only "printed" jobs count.
+CREATE TABLE IF NOT EXISTS sticker_prints (
+  id         serial PRIMARY KEY,
+  kind       text NOT NULL CHECK (kind IN ('barcode', 'skin')),
+  item       text NOT NULL,                 -- EAN-13 for a barcode, skin type id for a skin type
+  name       text NOT NULL,                 -- name at the time of printing
+  quantity   int  NOT NULL CHECK (quantity > 0),
+  status     text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'printed', 'failed')),
+  printed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sticker_prints_printed_at_idx ON sticker_prints (printed_at);
+ALTER TABLE sticker_prints ENABLE ROW LEVEL SECURITY;

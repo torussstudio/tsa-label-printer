@@ -68,11 +68,12 @@
 
 // Browser-side calls to the route handlers in app/api.
 import type {
-  Lot, LotSummary, LotTotals, Material, PrintJob, Product, ProductInput, SettingKey, StatsGroup, StatsRow,
+  Barcode, BarcodeInput, Lot, LotSummary, LotTotals, Material, PrintJob, Product, ProductInput, SettingKey, StatsGroup, StatsRow,
+  StickerKind, StickerPrint,
 } from "@/lib/db";
 import { PRESETS, type LabelPreset, type LabelTemplate, type LotKind } from "@/lib/label";
 
-export type { Lot, LotSummary, LotTotals, Material, PrintJob, Product, ProductInput, StatsGroup, StatsRow };
+export type { Barcode, BarcodeInput, Lot, LotSummary, LotTotals, Material, PrintJob, Product, ProductInput, StatsGroup, StatsRow, StickerKind, StickerPrint };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -142,3 +143,20 @@ export const fetchStats = (from: string, to: string, group: StatsGroup) =>
 export const fetchSetting = <T>(key: SettingKey) => call<{ value: T | null }>(`/api/settings/${key}`).then((r) => r.value);
 export const saveSetting = (key: SettingKey, value: object, keepalive = false) =>
   call<{ ok: true }>(`/api/settings/${key}`, { ...json("PUT", { value }), keepalive });
+
+// Barcodes
+export const fetchBarcodes = () => call<Barcode[]>("/api/barcodes");
+/** `code` as typed (CN or EAN-13); the server stores it as EAN-13. */
+export const saveBarcode = (id: number | null, b: BarcodeInput) =>
+  id === null ? call<Barcode>("/api/barcodes", json("POST", b)) : call<Barcode>(`/api/barcodes/${id}`, json("PUT", b));
+export const deleteBarcode = (id: number) => call<{ ok: true }>(`/api/barcodes/${id}`, { method: "DELETE" });
+
+// Barcode and skin type sticker print jobs
+export const startStickerPrint = (job: { kind: StickerKind; item: string; name?: string; quantity: number }) =>
+  call<StickerPrint>("/api/sticker-prints", json("POST", job));
+export const finishStickerPrint = (id: number, status: "printed" | "failed") =>
+  call<{ ok: true }>(`/api/sticker-prints/${id}`, json("PATCH", { status }));
+export const fetchStickerPrints = (from: string, to: string, kind?: StickerKind) =>
+  call<StickerPrint[]>(`/api/sticker-prints?${new URLSearchParams({ from, to, ...(kind ? { kind } : {}) })}`);
+export const fetchTodayStickerPrints = (kind: StickerKind) =>
+  call<StickerPrint[]>(`/api/sticker-prints?${new URLSearchParams({ today: "1", kind })}`);

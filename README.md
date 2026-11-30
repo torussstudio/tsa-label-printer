@@ -40,7 +40,7 @@ Lots and print counts are stored in Postgres (Supabase).
 - Printing needs the database: if it can't be reached, the print is stopped with an error.
 - **Navigation:** three sections at the top: **Labels** (Print / Lots / Reports / Products), **Barcode**, **Skin type**.
   The printer stays connected while you move between them.
-- **Barcode** (`/barcode`): EAN-13 stickers on a 30×20 mm transparent sticker. Add a barcode with a product name and
+- **Barcode** (`/barcode`): EAN-13 stickers on a 40×30 mm transparent sticker. Add a barcode with a product name and
   its number: a Spanish pharmacy C.N. (`228318.3`, turned into `847000` + CN = `8470002283183`) or a full EAN-13.
   Check digits are verified. Edit or delete from the list; pick a product, set quantity, Print. The 21 C.N. codes
   of Alchemy Skincare are added the first time `schema.sql` runs. Bars are 0.25 mm (2 printer dots) with full white margins.

@@ -12,10 +12,14 @@ import { DEFAULT_CALIBRATION, DOTS_PER_MM, MAX_QTY, composeForPrinter, type Labe
 import { printCanvas } from "@/lib/printer";
 import type { SkinTypeId } from "@/lib/skin";
 
-/** Barcode and skin type stickers: 30 × 20 mm transparent sticker (same paper type as the bottle label). */
-export const STICKER_PAPER = { wMm: 30, hMm: 20, paper: "transparent" as LabelPaper };
-const PW = STICKER_PAPER.wMm * DOTS_PER_MM;
-const PH = STICKER_PAPER.hMm * DOTS_PER_MM;
+export interface StickerPaper { wMm: number; hMm: number; paper: LabelPaper }
+
+/** Sticker paper per kind, both transparent: barcode 40 × 30 mm, skin type 30 × 20 mm. */
+export const STICKER_PAPERS: Record<StickerKind, StickerPaper> = {
+  barcode: { wMm: 40, hMm: 30, paper: "transparent" },
+  skin: { wMm: 30, hMm: 20, paper: "transparent" },
+};
+const dots = (p: StickerPaper) => ({ pw: p.wMm * DOTS_PER_MM, ph: p.hMm * DOTS_PER_MM });
 const SMOOTH_RES = 4;
 
 /** Draws one sticker on a paper-sized canvas. `res` = canvas pixels per printer dot. */
@@ -36,7 +40,8 @@ export function useStickerSettings() {
 export const clampQty = (v: number) => Math.min(MAX_QTY, Math.max(1, Number.isFinite(v) ? Math.floor(v) : 1));
 
 /** On-screen sticker, drawn smooth at 4× the printer resolution. `draw` null = blank. */
-export function StickerPreview({ draw, fontsReady, label }: { draw: StickerDraw | null; fontsReady: () => Promise<void>; label: string }) {
+export function StickerPreview({ draw, fontsReady, label, paper }: { draw: StickerDraw | null; fontsReady: () => Promise<void>; label: string; paper: StickerPaper }) {
+  const { pw: PW, ph: PH } = dots(paper);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;
@@ -48,10 +53,10 @@ export function StickerPreview({ draw, fontsReady, label }: { draw: StickerDraw 
       if (!cancelled) frame = requestAnimationFrame(() => { if (!cancelled && ref.current) draw(ref.current, { res: SMOOTH_RES, guide: true }); });
     });
     return () => { cancelled = true; cancelAnimationFrame(frame); };
-  }, [draw, fontsReady]);
+  }, [draw, fontsReady, PW, PH]);
   return (
     <div className="grid place-items-center rounded-xl bg-[repeating-conic-gradient(#eeece6_0%_25%,#f7f6f2_0%_50%)] bg-[length:16px_16px] p-3 sm:p-5">
-      <canvas ref={ref} width={PW * SMOOTH_RES} height={PH * SMOOTH_RES} style={{ aspectRatio: `${PW} / ${PH}` }}
+      <canvas key={`${PW}x${PH}`} ref={ref} width={PW * SMOOTH_RES} height={PH * SMOOTH_RES} style={{ aspectRatio: `${PW} / ${PH}` }}
         aria-label={label}
         className="w-full max-w-[380px] rounded-md bg-white shadow-[0_1px_2px_rgba(0,0,0,.08),0_6px_20px_rgba(0,0,0,.08)]" />
     </div>
@@ -79,14 +84,15 @@ export function useStickerPrint(onDone: () => void) {
       // The job is recorded while the sticker is drawn (the drawing doesn't depend on the job)
       const record = startStickerPrint({ ...job, quantity: n });
       record.catch(() => { /* handled where it is awaited below */ });
+      const paper = STICKER_PAPERS[job.kind];
       const c = document.createElement("canvas");
-      c.width = PW;
-      c.height = PH;
+      c.width = dots(paper).pw;
+      c.height = dots(paper).ph;
       await fontsReady();
       draw(c, { res: 1, guide: false });
       jobId = (await record).id;
-      const cal = (tpl.calibration ?? DEFAULT_CALIBRATION)[STICKER_PAPER.paper] ?? { x: 0, y: 0 };
-      await printCanvas(client, composeForPrinter(c, cal, printer.headDots()), n, tpl.density, STICKER_PAPER.paper);
+      const cal = (tpl.calibration ?? DEFAULT_CALIBRATION)[paper.paper] ?? { x: 0, y: 0 };
+      await printCanvas(client, composeForPrinter(c, cal, printer.headDots()), n, tpl.density, paper.paper);
       printer.setProgress(100);
     } catch (e) {
       if (jobId !== null) finishStickerPrint(jobId, "failed").catch(() => { /* stays "pending", not counted */ });
@@ -112,12 +118,13 @@ export function useStickerPrint(onDone: () => void) {
 }
 
 /** Quantity stepper, Print, Connect printer and the progress bar. */
-export function PrintBar({ qty, setQty, onPrint, printing, blocker }: {
+export function PrintBar({ qty, setQty, onPrint, printing, blocker, paper }: {
   qty: number;
   setQty: (f: (q: number) => number) => void;
   onPrint: () => void;
   printing: boolean;
   blocker: string | null;
+  paper: StickerPaper;
 }) {
   const { conn, toggle, progress, supported } = usePrinter();
   return (
@@ -159,7 +166,7 @@ export function PrintBar({ qty, setQty, onPrint, printing, blocker }: {
         </div>
       )}
       <p className="mt-2.5 text-xs text-muted">
-        {STICKER_PAPER.wMm} × {STICKER_PAPER.hMm} mm transparent sticker. Darkness and transparent-sticker alignment are the ones set on the Labels page.
+        {paper.wMm} × {paper.hMm} mm transparent sticker. Darkness and transparent-sticker alignment are the ones set on the Labels page.
       </p>
     </>
   );

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/Nav";
 import { BluetoothWarning, PrinterStatus } from "@/components/PrinterProvider";
 import {
-  PrintBar, STICKER_PAPER, StickerPreview, TodayStickerPrints, useStickerPrint, useStickerSettings, type StickerDraw,
+  PrintBar, STICKER_PAPERS, StickerPreview, TodayStickerPrints, useStickerPrint, useStickerSettings, type StickerDraw,
 } from "@/components/StickerKit";
 import { showToast } from "@/components/Toast";
 import { deleteBarcode, errorText, fetchBarcodes, saveBarcode, type Barcode } from "@/lib/api";
@@ -15,6 +15,8 @@ const spaced = (ean: string) => `${ean[0]} ${ean.slice(1, 7)} ${ean.slice(7)}`;
 
 type Form = { id: number | null; name: string; code: string };
 const EMPTY: Form = { id: null, name: "", code: "" };
+
+const PAPER = STICKER_PAPERS.barcode;
 
 export function BarcodePrinter() {
   const { settings, update } = useStickerSettings();
@@ -100,7 +102,7 @@ export function BarcodePrinter() {
 
   return (
     <div className="mx-auto w-full max-w-[1100px] pt-4 pb-10 sm:px-6 sm:pt-6 sm:pb-16 lg:px-8">
-      <PageHeader title="Barcode" subtitle={`EAN-13 · ${STICKER_PAPER.wMm}×${STICKER_PAPER.hMm} sticker`}>
+      <PageHeader title="Barcode" subtitle={`EAN-13 · ${PAPER.wMm}×${PAPER.hMm} sticker`}>
         <PrinterStatus />
       </PageHeader>
       <BluetoothWarning />
@@ -117,7 +119,7 @@ export function BarcodePrinter() {
               </select>
             )}
 
-            <StickerPreview draw={draw} fontsReady={ensureBarcodeFont} label={selected ? `Barcode label for ${selected.name}` : "No barcode selected"} />
+            <StickerPreview paper={PAPER} draw={draw} fontsReady={ensureBarcodeFont} label={selected ? `Barcode label for ${selected.name}` : "No barcode selected"} />
 
             {selected ? (
               <dl className="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
@@ -128,7 +130,7 @@ export function BarcodePrinter() {
               <p className="mt-3 text-center text-sm text-muted">No barcodes yet. Add one in the list.</p>
             )}
 
-            <PrintBar qty={qty} setQty={setQty} onPrint={onPrint} printing={printing} blocker={blocker} />
+            <PrintBar paper={PAPER} qty={qty} setQty={setQty} onPrint={onPrint} printing={printing} blocker={blocker} />
           </section>
 
           <TodayStickerPrints kind="barcode" rev={rev} detail={(j) => spaced(j.item)} />

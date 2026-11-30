@@ -4,9 +4,11 @@ import { useCallback, useMemo, useState } from "react";
 import { PageHeader } from "@/components/Nav";
 import { BluetoothWarning, PrinterStatus } from "@/components/PrinterProvider";
 import {
-  PrintBar, STICKER_PAPER, StickerPreview, TodayStickerPrints, useStickerPrint, useStickerSettings, type StickerDraw,
+  PrintBar, STICKER_PAPERS, StickerPreview, TodayStickerPrints, useStickerPrint, useStickerSettings, type StickerDraw,
 } from "@/components/StickerKit";
 import { SKIN_TYPES, drawSkinLabel, ensureSkinFonts, isSkinType } from "@/lib/skin";
+
+const PAPER = STICKER_PAPERS.skin;
 
 export function SkinTypePrinter() {
   const { settings, update } = useStickerSettings();
@@ -23,7 +25,7 @@ export function SkinTypePrinter() {
 
   return (
     <div className="mx-auto w-full max-w-[1100px] pt-4 pb-10 sm:px-6 sm:pt-6 sm:pb-16 lg:px-8">
-      <PageHeader title="Skin type" subtitle={`${STICKER_PAPER.wMm}×${STICKER_PAPER.hMm} sticker`}>
+      <PageHeader title="Skin type" subtitle={`${PAPER.wMm}×${PAPER.hMm} sticker`}>
         <PrinterStatus />
       </PageHeader>
       <BluetoothWarning />
@@ -46,9 +48,9 @@ export function SkinTypePrinter() {
             })}
           </div>
 
-          <StickerPreview draw={draw} fontsReady={ensureSkinFonts} label={`Skin type label: ${name}`} />
+          <StickerPreview paper={PAPER} draw={draw} fontsReady={ensureSkinFonts} label={`Skin type label: ${name}`} />
 
-          <PrintBar qty={qty} setQty={setQty} onPrint={onPrint} printing={printing}
+          <PrintBar paper={PAPER} qty={qty} setQty={setQty} onPrint={onPrint} printing={printing}
             blocker={!ready ? "Loading print settings…" : null} />
         </section>
 

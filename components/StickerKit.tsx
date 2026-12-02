@@ -12,7 +12,13 @@ import { DEFAULT_CALIBRATION, DOTS_PER_MM, MAX_QTY, composeForPrinter, type Labe
 import { printCanvas } from "@/lib/printer";
 import type { SkinTypeId } from "@/lib/skin";
 
-export interface StickerPaper { wMm: number; hMm: number; paper: LabelPaper }
+export interface StickerPaper {
+  wMm: number;
+  hMm: number;
+  paper: LabelPaper;
+  /** Line under the print button; defaults to "<w> × <h> mm transparent sticker…". */
+  note?: string;
+}
 
 /** Sticker paper per kind, both transparent: barcode 40 × 30 mm, skin type 30 × 20 mm. */
 export const STICKER_PAPERS: Record<StickerKind, StickerPaper> = {
@@ -29,6 +35,10 @@ export type StickerDraw = (canvas: HTMLCanvasElement, opts: { res: number; guide
 export interface StickerSettings {
   barcodeId?: number;
   skinType?: SkinTypeId;
+  /** Paper chosen on the Barcode page (see BARCODE_PAPERS). */
+  barcodePaper?: string;
+  /** Alignment of the 13 × 35 mm strip roll, mm (its own, so the white 4 × 3 labels keep theirs). */
+  stripCal?: { x: number; y: number };
 }
 
 export function useStickerSettings() {
@@ -72,7 +82,13 @@ export function useStickerPrint(onDone: () => void) {
   const { tpl, loaded } = useTemplate();
   const [printing, setPrinting] = useState(false);
 
-  const print = useCallback(async (job: { kind: StickerKind; item: string; name: string; quantity: number }, draw: StickerDraw, fontsReady: () => Promise<void>) => {
+  /** `paper` / `cal` override the kind's default paper and the Labels-page alignment for that paper. */
+  const print = useCallback(async (
+    job: { kind: StickerKind; item: string; name: string; quantity: number },
+    draw: StickerDraw,
+    fontsReady: () => Promise<void>,
+    override: { paper?: StickerPaper; cal?: { x: number; y: number } } = {},
+  ) => {
     const client = printer.client();
     if (!client || printing) return;
     const n = clampQty(job.quantity);
@@ -84,14 +100,14 @@ export function useStickerPrint(onDone: () => void) {
       // The job is recorded while the sticker is drawn (the drawing doesn't depend on the job)
       const record = startStickerPrint({ ...job, quantity: n });
       record.catch(() => { /* handled where it is awaited below */ });
-      const paper = STICKER_PAPERS[job.kind];
+      const paper = override.paper ?? STICKER_PAPERS[job.kind];
       const c = document.createElement("canvas");
       c.width = dots(paper).pw;
       c.height = dots(paper).ph;
       await fontsReady();
       draw(c, { res: 1, guide: false });
       jobId = (await record).id;
-      const cal = (tpl.calibration ?? DEFAULT_CALIBRATION)[paper.paper] ?? { x: 0, y: 0 };
+      const cal = override.cal ?? (tpl.calibration ?? DEFAULT_CALIBRATION)[paper.paper] ?? { x: 0, y: 0 };
       await printCanvas(client, composeForPrinter(c, cal, printer.headDots()), n, tpl.density, paper.paper);
       printer.setProgress(100);
     } catch (e) {
@@ -114,7 +130,29 @@ export function useStickerPrint(onDone: () => void) {
     }
   }, [printer, printing, tpl.calibration, tpl.density, onDone]);
 
-  return { print, printing, ready: loaded };
+  /** One unrecorded print (alignment test). */
+  const printTest = useCallback(async (paper: StickerPaper, cal: { x: number; y: number }, draw: (c: HTMLCanvasElement) => void) => {
+    const client = printer.client();
+    if (!client || printing) return;
+    setPrinting(true);
+    printer.setProgress(0);
+    try {
+      const c = document.createElement("canvas");
+      c.width = dots(paper).pw;
+      c.height = dots(paper).ph;
+      draw(c);
+      await printCanvas(client, composeForPrinter(c, cal, printer.headDots()), 1, tpl.density, paper.paper);
+      printer.setProgress(100);
+      showToast("success", "Test frame printed.");
+    } catch (e) {
+      showToast("error", `Print failed: ${errorText(e)}`);
+    } finally {
+      setPrinting(false);
+      setTimeout(() => printer.setProgress(null), 1500);
+    }
+  }, [printer, printing, tpl.density]);
+
+  return { print, printTest, printing, ready: loaded };
 }
 
 /** Quantity stepper, Print, Connect printer and the progress bar. */
@@ -166,7 +204,7 @@ export function PrintBar({ qty, setQty, onPrint, printing, blocker, paper }: {
         </div>
       )}
       <p className="mt-2.5 text-xs text-muted">
-        {paper.wMm} × {paper.hMm} mm transparent sticker. Darkness and transparent-sticker alignment are the ones set on the Labels page.
+        {paper.note ?? `${paper.wMm} × ${paper.hMm} mm transparent sticker. Darkness and transparent-sticker alignment are the ones set on the Labels page.`}
       </p>
     </>
   );

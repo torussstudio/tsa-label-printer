@@ -146,3 +146,67 @@ export function drawGuide(ctx: CanvasRenderingContext2D, W: number, H: number, r
   ctx.strokeRect(res / 2, res / 2, W * res - res, H * res - res);
   ctx.restore();
 }
+
+// ---------------------------------------------------------------------------
+// 2-up strip paper: two 13 × 35 mm stickers side by side, 2 mm apart, barcode vertical
+// ---------------------------------------------------------------------------
+
+/** One sticker of the strip roll, in printer dots (8 dots = 1 mm): 13 mm across × 35 mm along the roll. */
+export const STRIP_LABEL = { wDots: 104, hDots: 280 };
+/** Gap between the two stickers of a row: 2 mm. */
+export const STRIP_GAP_DOTS = 16;
+/** Left edge (dots) of each sticker on the 28 mm wide row. */
+export const STRIP_SLOTS = [0, STRIP_LABEL.wDots + STRIP_GAP_DOTS];
+
+/**
+ * Draws `drawOne` (a horizontal 35 × 13 mm label) turned 90° clockwise into each sticker of the row.
+ * The canvas must be 28 × 35 mm (224 × 280 dots) × res. The turn is an exact matrix, so dots stay whole.
+ */
+function drawStrip(canvas: HTMLCanvasElement, res: number, drawOne: (c: HTMLCanvasElement) => void, guide: boolean) {
+  const { wDots, hDots } = STRIP_LABEL;
+  const one = document.createElement("canvas");
+  one.width = hDots * res;   // drawn lying down: 35 mm wide …
+  one.height = wDots * res;  // … 13 mm high
+  drawOne(one);
+
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  for (const sx of STRIP_SLOTS) {
+    // (x, y) → (sx + wDots − y, x): 90° clockwise, the top of the lying label ends up on the right
+    ctx.setTransform(0, 1, -1, 0, (sx + wDots) * res, 0);
+    ctx.drawImage(one, 0, 0);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  if (guide) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(31, 94, 255, .35)";
+    ctx.lineWidth = res;
+    ctx.setLineDash([4 * res, 4 * res]);
+    for (const sx of STRIP_SLOTS) ctx.strokeRect(sx * res + res / 2, res / 2, wDots * res - res, hDots * res - res);
+    ctx.restore();
+  }
+}
+
+/** A row of the strip roll: the same EAN-13 on both stickers, bars running along the 35 mm side. */
+export function drawBarcodeStrip(canvas: HTMLCanvasElement, ean: string, opts: BarcodeDrawOptions = {}) {
+  const res = opts.res ?? 1;
+  drawStrip(canvas, res, (one) => drawBarcodeLabel(one, ean, { res }), !!opts.guide);
+}
+
+/** Alignment test for the strip roll: a frame 1 mm inside each sticker, a centre cross and mm ticks. */
+export function drawStripAlignmentTest(canvas: HTMLCanvasElement, drawTest: (c: HTMLCanvasElement) => void) {
+  const { wDots, hDots } = STRIP_LABEL;
+  const one = document.createElement("canvas");
+  one.width = wDots;
+  one.height = hDots;
+  drawTest(one);
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const sx of STRIP_SLOTS) ctx.drawImage(one, sx, 0);
+}

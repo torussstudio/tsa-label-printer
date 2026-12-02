@@ -1,14 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlignmentDialog } from "@/components/AlignmentDialog";
 import { PageHeader } from "@/components/Nav";
 import { BluetoothWarning, PrinterStatus } from "@/components/PrinterProvider";
+import { usePrinter } from "@/components/PrinterProvider";
 import {
-  PrintBar, STICKER_PAPERS, StickerPreview, TodayStickerPrints, useStickerPrint, useStickerSettings, type StickerDraw,
+  PrintBar, STICKER_PAPERS, StickerPreview, TodayStickerPrints, useStickerPrint, useStickerSettings,
+  type StickerDraw, type StickerPaper,
 } from "@/components/StickerKit";
 import { showToast } from "@/components/Toast";
 import { deleteBarcode, errorText, fetchBarcodes, saveBarcode, type Barcode } from "@/lib/api";
-import { cnOf, drawBarcodeLabel, ensureBarcodeFont, parseBarcodeInput } from "@/lib/barcode";
+import { cnOf, drawBarcodeLabel, drawBarcodeStrip, drawStripAlignmentTest, ensureBarcodeFont, parseBarcodeInput } from "@/lib/barcode";
+import { drawAlignmentTest } from "@/lib/label";
 
 /** 8470002283183 → "8 470002 283183" (as printed under the bars). */
 const spaced = (ean: string) => `${ean[0]} ${ean.slice(1, 7)} ${ean.slice(7)}`;
@@ -16,7 +20,27 @@ const spaced = (ean: string) => `${ean[0]} ${ean.slice(1, 7)} ${ean.slice(7)}`;
 type Form = { id: number | null; name: string; code: string };
 const EMPTY: Form = { id: null, name: "", code: "" };
 
-const PAPER = STICKER_PAPERS.barcode;
+/** Paper rolls the barcode can be printed on, picked on the page. */
+type BarcodePaperId = "standard" | "strip";
+const BARCODE_PAPERS: Record<BarcodePaperId, { name: string; subtitle: string; paper: StickerPaper; draw: typeof drawBarcodeLabel }> = {
+  standard: {
+    name: "40×30 · Horizontal",
+    subtitle: "40×30 sticker",
+    paper: STICKER_PAPERS.barcode,
+    draw: drawBarcodeLabel,
+  },
+  strip: {
+    name: "13×35 · Vertical (2 per row)",
+    subtitle: "13×35 stickers, 2 per row",
+    // A row of the 2-up roll: 13 + 2 + 13 mm across, 35 mm along, white stickers with gaps
+    paper: {
+      wMm: 28, hMm: 35, paper: "gaps",
+      note: "13 × 35 mm white stickers, 2 per row: both get the same barcode and count as 1. Darkness is the one set on the Labels page; this roll has its own alignment.",
+    },
+    draw: drawBarcodeStrip,
+  },
+};
+const isPaperId = (v: unknown): v is BarcodePaperId => v === "standard" || v === "strip";
 
 export function BarcodePrinter() {
   const { settings, update } = useStickerSettings();
@@ -24,7 +48,17 @@ export function BarcodePrinter() {
   const [qty, setQty] = useState(1);
   const [rev, setRev] = useState(0);
   const refresh = useCallback(() => setRev((r) => r + 1), []);
-  const { print, printing, ready } = useStickerPrint(refresh);
+  const { print, printTest, printing, ready } = useStickerPrint(refresh);
+  const { conn } = usePrinter();
+  const paperId: BarcodePaperId = isPaperId(settings.barcodePaper) ? settings.barcodePaper : "standard";
+  const PAPER = BARCODE_PAPERS[paperId].paper;
+  const drawFn = BARCODE_PAPERS[paperId].draw;
+  const stripCal = settings.stripCal ?? { x: 0, y: 0 };
+  const [alignOpen, setAlignOpen] = useState(false);
+  const setStripCal = (axis: "x" | "y", v: number) => {
+    const next = Math.round(Math.max(-8, Math.min(8, v)) * 2) / 2; // 0.5 mm steps, ±8 mm
+    update("stripCal", { ...stripCal, [axis]: next });
+  };
 
   useEffect(() => {
     fetchBarcodes().then(setBarcodes).catch((e) => showToast("error", `Database: ${errorText(e)}`));
@@ -34,13 +68,14 @@ export function BarcodePrinter() {
   const code = selected?.code ?? null;
 
   const draw = useMemo<StickerDraw | null>(() => code
-    ? (canvas, o) => drawBarcodeLabel(canvas, code, o)
-    : null, [code]);
+    ? (canvas, o) => drawFn(canvas, code, o)
+    : null, [code, drawFn]);
 
   const blocker = !barcodes ? "Loading barcodes…" : !selected ? "Add a barcode first" : !ready ? "Loading print settings…" : null;
   const onPrint = () => {
     if (!selected || !draw) return;
-    print({ kind: "barcode", item: selected.code, name: selected.name, quantity: qty }, draw, ensureBarcodeFont);
+    print({ kind: "barcode", item: selected.code, name: selected.name, quantity: qty }, draw, ensureBarcodeFont,
+      paperId === "strip" ? { paper: PAPER, cal: stripCal } : {});
   };
 
   // List: search + add / edit form
@@ -102,7 +137,7 @@ export function BarcodePrinter() {
 
   return (
     <div className="mx-auto w-full max-w-[1100px] pt-4 pb-10 sm:px-6 sm:pt-6 sm:pb-16 lg:px-8">
-      <PageHeader title="Barcode" subtitle={`EAN-13 · ${PAPER.wMm}×${PAPER.hMm} sticker`}>
+      <PageHeader title="Barcode" subtitle={`EAN-13 · ${BARCODE_PAPERS[paperId].subtitle}`}>
         <PrinterStatus />
       </PageHeader>
       <BluetoothWarning />
@@ -111,6 +146,17 @@ export function BarcodePrinter() {
         <div className="flex min-w-0 flex-col gap-3 self-start sm:gap-4">
           <section className="border-y border-line bg-white p-4 sm:rounded-2xl sm:border sm:p-5">
             <h2 className="mb-3.5 text-xs font-semibold uppercase tracking-wider text-muted">Print</h2>
+
+            <div role="radiogroup" aria-label="Paper" className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-page p-1">
+              {(Object.keys(BARCODE_PAPERS) as BarcodePaperId[]).map((id) => (
+                <button key={id} type="button" role="radio" aria-checked={paperId === id} disabled={printing}
+                  onClick={() => update("barcodePaper", id)}
+                  className={`h-10 rounded-lg px-2 text-xs font-semibold transition sm:text-sm ${
+                    paperId === id ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink"}`}>
+                  {BARCODE_PAPERS[id].name}
+                </button>
+              ))}
+            </div>
 
             {barcodes && barcodes.length > 0 && (
               <select aria-label="Product" value={selected?.id ?? ""} onChange={(e) => update("barcodeId", Number(e.target.value))}
@@ -131,6 +177,28 @@ export function BarcodePrinter() {
             )}
 
             <PrintBar paper={PAPER} qty={qty} setQty={setQty} onPrint={onPrint} printing={printing} blocker={blocker} />
+
+            {paperId === "strip" && (
+              <>
+                <button type="button" onClick={() => setAlignOpen(true)}
+                  className="mt-2.5 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-white text-sm hover:bg-[#f6f5f1]">
+                  <span className="font-semibold">Alignment · 13×35 roll</span>
+                  <span className="text-xs text-muted tabular-nums">{stripCal.x > 0 ? "+" : ""}{stripCal.x} / {stripCal.y > 0 ? "+" : ""}{stripCal.y} mm</span>
+                </button>
+                <AlignmentDialog
+                  open={alignOpen}
+                  onClose={() => setAlignOpen(false)}
+                  paperName="13 × 35 mm strip (2 per row)"
+                  cal={stripCal}
+                  onMove={(axis, d) => setStripCal(axis, stripCal[axis] + d)}
+                  onReset={() => update("stripCal", { x: 0, y: 0 })}
+                  onTest={() => printTest(PAPER, stripCal, (c) => drawStripAlignmentTest(c, drawAlignmentTest))}
+                  canTest={conn === "connected" && !printing}
+                  testHint={conn !== "connected" ? "Connect the printer first." : null}
+                  message={null}
+                />
+              </>
+            )}
           </section>
 
           <TodayStickerPrints kind="barcode" rev={rev} detail={(j) => spaced(j.item)} />
